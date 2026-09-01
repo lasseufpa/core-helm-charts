@@ -1,0 +1,3 @@
+[submodule "open5gs/5g-charts"]
+	path = open5gs/5g-charts
+	url = https://github.com/Gradiant/5g-charts.git

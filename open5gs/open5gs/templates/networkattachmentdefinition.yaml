@@ -1,0 +1,59 @@
+{{- $amfRoutes := "" }}
+{{- if eq .Values.multus.mode "mininet" }}
+{{-   $amfRoutes = printf ", \"routes\": %s" (.Values.multus.mininetRoutes.amf | toJson) }}
+{{- end }}
+{{- if .Values.multus.amf.enabled }}
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: {{ .Values.multus.amf.name }}
+  namespace: {{ .Values.multus.amf.namespace | quote }}
+  labels:
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+spec:
+  config: |
+    {
+      "cniVersion": "0.3.1",
+      "type": "{{ .Values.multus.amf.type }}",
+      "master": "{{ .Values.multus.amf.master }}",
+      "mode": "{{ .Values.multus.amf.mode }}",
+      "ipam": {
+        "type": "{{ .Values.multus.amf.ipamType }}",
+        "addresses": [
+          {
+            "address": "{{ .Values.multus.amf.ipAdd }}/{{ .Values.multus.amf.netmask }}"
+          }
+        ]{{ $amfRoutes }}
+      }
+    }
+{{- end }}
+---
+{{- $upfRoutes := "" }}
+{{- if eq .Values.multus.mode "mininet" }}
+{{-   $upfRoutes = printf ", \"routes\": %s" (.Values.multus.mininetRoutes.upf | toJson) }}
+{{- end }}
+{{- if .Values.multus.upf.enabled }}
+apiVersion: k8s.cni.cncf.io/v1
+kind: NetworkAttachmentDefinition
+metadata:
+  name: {{ .Values.multus.upf.name }}
+  namespace: {{ .Values.multus.upf.namespace | quote }}
+  labels:
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+spec:
+  config: |
+    {
+      "cniVersion": "0.3.1",
+      "type": "{{ .Values.multus.upf.type }}",
+      "master": "{{ .Values.multus.upf.master }}",
+      "mode": "{{ .Values.multus.upf.mode }}",
+      "ipam": {
+        "type": "{{ .Values.multus.upf.ipamType }}",
+        "addresses": [
+          {
+            "address": "{{ .Values.multus.upf.ipAdd }}/{{ .Values.multus.upf.netmask }}"
+          }
+        ]{{ $upfRoutes }}
+      }
+    }
+{{- end }}

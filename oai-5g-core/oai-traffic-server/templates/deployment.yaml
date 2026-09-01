@@ -49,6 +49,7 @@ spec:
               memory: 50Mi
               cpu: 1m
       containers:
+      # --- ORIGINAL IPERF3 CONTAINER ---
       - name: iperf3
         volumeMounts:
         - mountPath: /tmp/script.sh
@@ -86,11 +87,38 @@ spec:
           initialDelaySeconds: 10
           periodSeconds: 5
         {{- end}}
+        
+      # NEW MGEN/MININET SIDECAR CONTAINER 
+      - name: mgen-sidecar
+        image: "{{ .Values.mininetSidecar.image.repository }}:{{ .Values.mininetSidecar.image.tag | default "latest" }}"
+        imagePullPolicy: {{ .Values.mininetSidecar.image.pullPolicy | default "IfNotPresent" }}
+        env:
+          - name: CONTROLLER_IP
+            value: {{ .Values.mininetSidecar.onosAddress | default "onos-service" | quote }}
+          - name: CONTROLLER_PORT
+            value: {{ .Values.mininetSidecar.onosPort | default "6653" | quote }}
+        securityContext:
+          privileged: {{ .Values.mininetSidecar.privileged | default true }}
+        volumeMounts:
+          - name: mininet-scripts
+            mountPath: /opt/mininet
+        command: ["bash", "-c"]
+        args:
+          - |
+            echo "=> Mininet sidecar ready. MGEN available."
+            tail -f /dev/null
+
       volumes:
       - name: scripts
         configMap:
           name: iperf-pod
           defaultMode: 0777
+      # NEW SIDECAR VOLUME
+      - name: mininet-scripts
+        hostPath:
+          path: {{ .Values.mininetSidecar.scriptPath | default "/opt/mininet" }}
+          type: DirectoryOrCreate
+          
       dnsPolicy: ClusterFirst
       restartPolicy: Always
       schedulerName: default-scheduler

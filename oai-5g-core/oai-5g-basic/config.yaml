@@ -29,7 +29,7 @@ nfs:
       api_version: v1
       interface_name: eth0
     n2:
-      interface_name: eth0
+      interface_name: n2
       port: 38412
   smf:
     host: oai-smf
@@ -47,7 +47,8 @@ nfs:
       api_version: v1
       interface_name: eth0
     n3:
-      interface_name: eth0
+      interface_name: n3
+      ipv4_address: 172.21.8.95
       port: 2152
     n4:
       interface_name: eth0

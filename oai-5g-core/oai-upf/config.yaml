@@ -45,8 +45,9 @@ nfs:
       api_version: v1
       interface_name: eth0
     n3:
-      interface_name: eth0
+      interface_name: n3
       port: 2152
+      ipv4_address: 172.21.8.95
     n4:
       interface_name: eth0
       port: 8805

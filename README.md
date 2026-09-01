@@ -1,93 +1,107 @@
-# Core Helm charts
+# Core Helm Charts
 
+Helm charts and tooling for deploying the 5G Core on Kubernetes. Currently this
+repo covers **Open5GS** (`open5gs/`); the OAI 5G Core (`oai-5g-core/`) is not
+covered here yet.
 
+## Structure
 
-## Getting started
+- `open5gs/` — Open5GS 5G Core (5G SA, MongoDB, subscriber provisioning, Multus N2/N3):
+  - `open5gs/open5gs/` — the **wrapper chart** you `helm install` (adds the Multus NADs + our config on top of the pristine upstream)
+  - `open5gs/5g-charts/` — the **pristine Gradiant 5G charts** repo (tag `open5gs-2.0.8`), used as the base, **never modified**
+  - `open5gs/build.sh` — vendors the complete chart + dependencies into `open5gs/open5gs/charts/`
+  - `open5gs/post-render.sh` — Helm post-renderer (patches the AMF NGAP interface and the WebUI init image)
+  - `open5gs/open5gs/values.yaml` — deployment configuration (network functions, subscribers, Multus mode)
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+See [`open5gs/README.md`](open5gs/README.md) for full details on the wrapper design.
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+---
 
-## Add your files
+## Deploy Open5GS (5G Core)
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
+### Prerequisites
 
+- `helm` (v3) and `kubectl`
+- Multus CNI installed (used for the AMF N2 / UPF N3 static-IP interfaces)
+- Target namespace exists (`tp-net` in the examples)
+- The upstream base is present at the pinned tag (first time only):
+
+  ```bash
+  cd open5gs
+  git clone https://github.com/Gradiant/5g-charts.git 5g-charts
+  git -C 5g-charts checkout open5gs-2.0.8
+  cd ..
+  ```
+
+### Install
+
+```bash
+# 1) Vendor the complete umbrella into open5gs/open5gs/charts/ (5g-charts untouched)
+cd open5gs && ./build.sh && cd ..
+
+# 2) Install the core (NADs are part of the release)
+helm install open5gs open5gs/open5gs -n tp-net --post-renderer open5gs/post-render.sh
 ```
-cd existing_repo
-git remote add origin http://gitlab.lasse.ufpa.br/nextwins/wp1/core-helm-charts.git
-git branch -M main
-git push -uf origin main
+
+From inside `open5gs/`:
+
+```bash
+./build.sh
+helm install open5gs open5gs -n tp-net --post-renderer ./post-render.sh
 ```
 
-## Integrate with your tools
+> `build.sh` only needs to be re-run when `open5gs/open5gs/charts/` is missing
+> (fresh clone / clean) or after switching the `5g-charts` tag. Regular
+> `install`/`upgrade`/`uninstall` cycles do not need it.
 
-- [ ] [Set up project integrations](http://gitlab.lasse.ufpa.br/nextwins/wp1/core-helm-charts/-/settings/integrations)
+### Network mode: Mininet vs direct
 
-## Collaborate with your team
+The core supports the same two topologies as the gNB (`ran-helm-charts/ocudu-gnb/`),
+selected with `multus.mode` in `open5gs/open5gs/values.yaml`:
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+| Mode | Routes added to AMF/UPF NADs | gNB NAD |
+|---|---|---|
+| `mininet` (default) | `10.0.2.0/24`, `10.0.3.0/24` | `ocudu-nads-mininet.yaml` |
+| `direct` | none | `ocudu-nads.yaml` |
 
-## Test and Deploy
+Switch mode on a running deployment:
 
-Use the built-in continuous integration in GitLab.
+```bash
+helm upgrade open5gs open5gs/open5gs -n tp-net --post-renderer open5gs/post-render.sh --set multus.mode=direct
+kubectl rollout restart deploy/open5gs-amf deploy/open5gs-upf -n tp-net   # re-apply interfaces
+```
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+### Verify
 
-***
+```bash
+kubectl get pods -n tp-net -o wide                          # open5gs-* Running
+kubectl get network-attachment-definitions -n tp-net        # open5gs-amf-n2 / open5gs-upf-n3
+kubectl exec -n tp-net deploy/open5gs-amf -- ip addr        # n2 interface present
+kubectl exec -n tp-net deploy/open5gs-upf -- ip addr        # n3 interface present
+kubectl logs -n tp-net deploy/open5gs-amf --tail=50         # N2/NGAP started
+```
 
-# Editing this README
+The WebUI is exposed as a NodePort (default `30002`): `http://<node>:30002`.
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+---
 
-## Suggestions for a good README
+## Uninstall Open5GS
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+```bash
+helm uninstall open5gs -n tp-net
+```
 
-## Name
-Choose a self-explaining name for your project.
+This removes the deployments, services, the Multus NADs and the chart-managed
+`open5gs-mongodb` PVC.
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+> **Data note:** the `open5gs-mongodb` PVC (MongoDB, subscribers) is deleted by
+> `helm uninstall`. To keep it across reinstalls, add
+> `helm.sh/resource-policy: keep` to the mongodb persistence annotations or back
+> it up first.
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+If you also want to remove the namespace-level NAD resources on a manual cleanup
+(only needed if the release was force-deleted):
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+```bash
+kubectl delete network-attachment-definition open5gs-amf-n2 open5gs-upf-n3 -n tp-net
+```

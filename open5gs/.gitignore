@@ -1,0 +1,3 @@
+# Build artifacts (staging dir + vendored umbrella deps inside the wrapper)
+.build/
+open5gs/charts/

@@ -79,7 +79,7 @@ imagePullSecrets:
 
 ## Node selector
 ## ref: https://kubernetes.io/docs/concepts/configuration/assign-pod-node/#nodeselector
-#nodeSelector:
+# nodeSelector: {}
 #  env: dev
 
 ## Affinity
@@ -115,7 +115,7 @@ persistence:
   ##   set, choosing the default provisioner.  (gp2 on AWS, standard on
   ##   GKE, AWS & OpenStack)
   ##
-  storageClass: "local-storage"
+  storageClass: "local-path"
   accessMode: ReadWriteOnce
   size: 8Gi
   annotations: {}

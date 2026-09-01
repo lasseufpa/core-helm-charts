@@ -14,6 +14,18 @@ mysql:
     - name: "regcred"
   persistence:
     enabled: true
+    storageClass: "local-path"
+    size: 8Gi 
+  nodeSelector: 
+    kubernetes.io/hostname: ka6g-dev-wk00
+  livenessProbe:
+    initialDelaySeconds: 300  # Dá 5 minutos para o MySQL criar o banco
+    periodSeconds: 20
+    timeoutSeconds: 15
+  readinessProbe:
+    initialDelaySeconds: 120  # Começa a testar prontidão após 2 minutos
+    periodSeconds: 20
+    timeoutSeconds: 10
 oai-nrf:
   enabled: true
   nfimage:  # image name either locally present or in a public/private repository
@@ -26,7 +38,7 @@ oai-nrf:
   persistent:
     sharedvolume: false
     #storageClass: "nfs-client" #If value is "-" default storageClass will be used
-    storageClass: "local-storage"
+    storageClass: "local-path"
     size: 1Gi
   start:
     nrf: true #If false the network function container will run in sleep mode for manually testing
@@ -35,7 +47,8 @@ oai-nrf:
     - name: "regcred"
   config:
     logLevel: "debug"   #allowed info/error/debug
-  nodeSelector: {}
+  nodeSelector: 
+    kubernetes.io/hostname: ka6g-dev-wk00
 oai-lmf:
   enabled: true
   nfimage:  # image name either locally present or in a public/private repository
@@ -53,7 +66,8 @@ oai-lmf:
     - name: "regcred"
   config:
     logLevel: "debug"   #allowed info/error/debug
-  nodeSelector: {}
+  nodeSelector: 
+    kubernetes.io/hostname: ka6g-dev-wk00
 oai-udr:
   enabled: true
   nfimage:  # image name either locally present or in a public/private repository
@@ -72,7 +86,8 @@ oai-udr:
     - name: "regcred"
   config:
     logLevel: "debug"   #allowed info/error/debug
-  nodeSelector: {}
+  nodeSelector:
+    kubernetes.io/hostname: ka6g-dev-wk00
 oai-udm:
   enabled: true
   nfimage:  # image name either locally present or in a public/private repository
@@ -91,7 +106,8 @@ oai-udm:
     - name: "regcred"
   config:
     logLevel: "debug"   #allowed info/error/debug
-  nodeSelector: {}
+  nodeSelector: 
+    kubernetes.io/hostname: ka6g-dev-wk00
 oai-ausf:
   enabled: true
   nfimage:  # image name either locally present or in a public/private repository
@@ -110,7 +126,8 @@ oai-ausf:
     - name: "regcred"
   config:
     logLevel: "debug"   #allowed info/error/debug
-  nodeSelector: {}
+  nodeSelector: 
+    kubernetes.io/hostname: ka6g-dev-wk00
 oai-amf:
   enabled: true
   nfimage:  # image name either locally present or in a public/private repository
@@ -118,7 +135,7 @@ oai-amf:
     version: v2.1.0                                    ## The branch to be used to pull from dockerhub
     # pullPolicy: IfNotPresent or Never or Always
     pullPolicy: IfNotPresent
-  includeTcpDumpContainer: false #only for taking pcaps inside network function pod
+  includeTcpDumpContainer: true #only for taking pcaps inside network function pod
   ## Only if you want to store all pcaps in persistent volume
   persistent:
     sharedvolume: false
@@ -138,9 +155,13 @@ oai-amf:
       ## If you do not have a gateway leave the field empty
       gateway: ""
       ## If you do not want to add any routes in your pod then leave this field empty
-      routes: [{'dst': '10.8.0.0/24','gw': '172.21.7.254'}]
+      routes: [
+        {'dst': '10.8.0.0/24','gw': '172.21.7.254'},
+        {'dst': '10.0.2.0/24','gw': '172.21.6.200'}    
+      ]
       hostInterface: "bond0" # Interface of the host machine on which this pod will be scheduled
-  nodeSelector: {}
+  nodeSelector: 
+    kubernetes.io/hostname: ka6g-dev-wk00
 oai-upf:
   enabled: true
   nfimage:  # image name either locally present or in a public/private repository
@@ -154,7 +175,7 @@ oai-upf:
     sharedvolume: true
   start:
     upf: true #If false the network function container will run in sleep mode for manually testing
-    tcpdump: true
+    tcpdump: false
   imagePullSecrets:
     - name: "regcred"
   # create an extra interface for N3 incase the gNB is outside the cluster network or there is a need to have dedicated interface for N3
@@ -171,7 +192,11 @@ oai-upf:
       ## If you do not have a gateway leave the field empty
       gateway: ""
       ## If you don't want to add a default route in your pod then replace this field with ""
-      routes: [{'dst': '10.8.0.0/24','gw': '172.21.11.254'}, {'dst': '10.9.0.0/24','gw': '172.21.11.254'}]
+      routes: [
+        {'dst': '10.8.0.0/24','gw': '172.21.11.254'},
+        {'dst': '10.9.0.0/24','gw': '172.21.11.254'},
+        {'dst': '10.0.3.0/24','gw': '172.21.8.200'}
+      ]
       hostInterface: "bond0"
     ## For n4 it is better to re-use eth0 interface inside the pod (primary CNI of Kubernetes)
     n4Interface:
@@ -195,7 +220,8 @@ oai-upf:
       routes: ""
       hostInterface: "bond0"
   #NOTE: If the interface you selected for n6If is wrong then traffic will not be routed towards internet
-  nodeSelector: {}
+  nodeSelector:
+    kubernetes.io/hostname: ka6g-dev-wk00
 oai-traffic-server:
   enabled: true
   trafficServer:
@@ -204,11 +230,11 @@ oai-traffic-server:
     #pullPolicy: IfNotPresent or Never or Always
     pullPolicy: IfNotPresent
   multus:
-    create: false
+    create: true
     ipAdd: "172.21.6.12"
     netmask: "22"
     defaultGateway: "172.21.7.254"
-    hostInterface: "bond0"  # Interface of the host machine on which this pod will be scheduled
+    hostInterface: "ens18"  # Interface of the host machine on which this pod will be scheduled
   config:
     ueroute: 12.1.1.0/24
     upfHost: oai-upf
@@ -222,7 +248,8 @@ oai-traffic-server:
     requests:
       cpu: 100m
       memory: 128Mi
-  nodeSelector: {}
+  nodeSelector: 
+    kubernetes.io/hostname: ka6g-dev-wk00
   nodeName: ""
 oai-smf:
   enabled: true
@@ -242,7 +269,7 @@ oai-smf:
     ## If you don't want to add a default route in your pod then replace this field with ""
     defaultGateway: ""
     n4Interface:
-      create: false
+      create: true
       ipAdd: "192.168.24.3"
       netmask: "24"
       name: "n4"
@@ -250,8 +277,8 @@ oai-smf:
       gateway: ""
       ## If you do not want to add any routes in your pod then leave this field empty
       #routes: [{'dst': '10.8.0.0/24','gw': '172.21.7.254'}, {'dst': '10.9.0.0/24','gw': '172.21.7.254'}]
-      hostInterface: "bond0"
-  nodeSelector: {}
+      hostInterface: "ens18"
+  nodeSelector:
+    kubernetes.io/hostname: ka6g-dev-wk00
   imagePullSecrets:
     - name: "regcred"
-  nodeSelector: {}

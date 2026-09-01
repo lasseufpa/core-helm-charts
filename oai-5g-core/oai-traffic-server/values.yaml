@@ -66,3 +66,13 @@ terminationGracePeriodSeconds: 2
 nodeSelector: {}
 
 nodeName: 
+
+mininetSidecar:
+  image:
+    repository: mozart11/mininet
+    tag: "latest"
+    pullPolicy: IfNotPresent
+  onosAddress: "onos-service.tp-net.svc.cluster.local"
+  onosPort: "6653"
+  privileged: true
+  scriptPath: "/opt/mininet"

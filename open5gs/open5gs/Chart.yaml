@@ -1,0 +1,13 @@
+apiVersion: v2
+name: open5gs
+description: >
+  Open5GS 5G Core - thin wrapper over the pristine Gradiant 5g-charts open5gs
+  chart (tag open5gs-2.0.8). Adds Multus N2/N3 networking on top without forking
+  the upstream chart.
+type: application
+version: 0.1.0
+appVersion: "2.4.11"
+dependencies:
+  - name: open5gs
+    repository: file://../5g-charts/charts/open5gs
+    version: ~2.0.8
