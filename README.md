@@ -24,14 +24,6 @@ See [`open5gs/README.md`](open5gs/README.md) for full details on the wrapper des
 - `helm` (v3) and `kubectl`
 - Multus CNI installed (used for the AMF N2 / UPF N3 static-IP interfaces)
 - Target namespace exists (`tp-net` in the examples)
-- The upstream base is present at the pinned tag (first time only):
-
-  ```bash
-  cd open5gs
-  git clone https://github.com/Gradiant/5g-charts.git 5g-charts
-  git -C 5g-charts checkout open5gs-2.0.8
-  cd ..
-  ```
 
 ### Install
 
@@ -61,7 +53,7 @@ selected with `multus.mode` in `open5gs/open5gs/values.yaml`:
 
 | Mode | Routes added to AMF/UPF NADs | gNB NAD |
 |---|---|---|
-| `mininet` (default) | `10.0.2.0/24`, `10.0.3.0/24` | `ocudu-nads-mininet.yaml` |
+| `mininet` (default) | routes to the Mininet subnets (defined in `open5gs/open5gs/values.yaml` → `multus.mininetRoutes`) | `ocudu-nads-mininet.yaml` |
 | `direct` | none | `ocudu-nads.yaml` |
 
 Switch mode on a running deployment:
@@ -82,6 +74,20 @@ kubectl logs -n tp-net deploy/open5gs-amf --tail=50         # N2/NGAP started
 ```
 
 The WebUI is exposed as a NodePort (default `30002`): `http://<node>:30002`.
+
+### UE connectivity (data plane)
+
+Registered UEs get an IPv4 from the SMF/UPF UE-IP pool (DNN and pool are configured
+in the core `open5gs/values.yaml`); the UPF NATs the user plane out through
+`ogstun`→`eth0` (`enableNAT`), so a UE with a PDU session should reach the internet
+(e.g. `ping 8.8.8.8`).
+
+> If uplink works but **replies never return**, the RAN is not advertising a
+> reachable N3 downlink endpoint (the CU-UP advertises `0.0.0.0`). The gNB must set
+> its N3 `ext_addr` to the address it uses toward the UPF (the IP of its `n3`
+> interface) — see
+> [`../ran-helm-charts/ocudu-gnb/README.md`](../ran-helm-charts/ocudu-gnb/README.md)
+> (“N2/N3 overrides”).
 
 ---
 

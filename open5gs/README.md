@@ -73,9 +73,10 @@ helm uninstall open5gs -n tp-net
 
 - **MongoDB storage**: The chart's `mongodb` subchart (architecture `standalone`) creates its own `PersistentVolumeClaim` named `<release>-mongodb` with `storageClassName: local-path` and `8Gi`. No external PVC/PV manifests are required — do not apply `mongodb-pvc-local-path.yaml` or `open5gs-pv-pvc.yaml` from the old repo.
 - **Subscribers**: Added via the `populate` init/deployment job (`open5gs-dbctl add_ue_with_apn ...`) configured in `open5gs/values.yaml`.
-- **Networking**: the wrapper renders static-IP Multus networks (`172.21.6.94/22` AMF N2, `172.21.8.95/22` UPF N3); `open5gs/values.yaml` references them via `podAnnotations` and the N2/N3 interface config.
+- **Networking**: the wrapper renders static-IP Multus networks for the AMF N2 and UPF N3 (addresses configured in `open5gs/values.yaml` under `multus.*`); the values reference them via `podAnnotations` and the N2/N3 interface config.
+- **UE data plane (NAT)**: UEs get IPv4s from the UE-IP pool (DNN and pool are configured in the SMF/UPF `values.yaml`), and the UPF NATs them out via `ogstun`→`eth0` (`enableNAT: true`). For **downlink** (internet replies) to reach the UE, the RAN must advertise a reachable N3 `ext_addr` (not `0.0.0.0`) — see `ran-helm-charts/ocudu-gnb/README.md` (“N2/N3 overrides”).
 - **Network mode (Mininet vs direct)**: the core supports the same two topologies as the gNB NAD files in `ran-helm-charts/ocudu-gnb/`, selected with `multus.mode` in `open5gs/values.yaml`:
-  - `mininet` (default): the AMF/UPF NADs add routes to the Mininet subnets (`10.0.2.0/24`, `10.0.3.0/24`) — used with `ocudu-nads-mininet.yaml`.
+  - `mininet` (default): the AMF/UPF NADs add routes to the Mininet subnets (defined in `multus.mininetRoutes`) — used with `ocudu-nads-mininet.yaml`.
   - `direct`: no Mininet routes — the gNB sits directly on the core subnets — used with `ocudu-nads.yaml`.
   To switch: set `multus.mode` (or `helm upgrade ... --set multus.mode=direct`), then recreate the AMF/UPF pods so the CNI reapplies the interfaces: `kubectl rollout restart deploy/open5gs-amf deploy/open5gs-upf -n tp-net`.
 - **Upgrading the base**: to move to a newer 5g-charts tag, checkout the tag in `5g-charts/`, re-run `./build.sh`, and re-verify the overrides in `open5gs/values.yaml` still match.
