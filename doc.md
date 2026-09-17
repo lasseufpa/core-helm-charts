@@ -40,7 +40,7 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: cn5g-pvc
-  namespace: tp-net
+  namespace: core
 spec:
   accessModes: [ReadWriteOnce]
   storageClassName: local-path
@@ -70,17 +70,17 @@ helm install oai-core core-helm-charts/oai-5g-core/oai-5g-basic/ \
 ````
 
 
-### Namespcae tp-net
+### Namespcae core
 
-helm uninstall oai-core -n tp-net --ignore-not-found
-kubectl delete pvc --all -n tp-net
+helm uninstall oai-core -n core --ignore-not-found
+kubectl delete pvc --all -n core
 
 kubectl apply -f - <<EOF
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: cn5g-pvc
-  namespace: tp-net
+  namespace: core
 spec:
   accessModes: [ReadWriteOnce]
   storageClassName: local-path
@@ -88,9 +88,9 @@ spec:
 EOF
 
 sleep 3
-helm install oai-core core-helm-charts/oai-5g-core/oai-5g-basic/ -n tp-net -f core-helm-charts/oai-5g-core/oai-5g-basic/values.yaml --set global.waitForNRF=true
+helm install oai-core core-helm-charts/oai-5g-core/oai-5g-basic/ -n core -f core-helm-charts/oai-5g-core/oai-5g-basic/values.yaml --set global.waitForNRF=true
 sleep 5
-watch kubectl get pods -n tp-net 
+watch kubectl get pods -n core 
 
 
 && sleep 5 && helm install mininet gnb-mininet-core/ -n tp-net && sleep 10 && POD_MININET=$(kubectl get pods -n tp-net -l app=mininet -o jsonpath='{.items[0].metadata.name}') && kubectl exec -it $POD_MININET -n tp-net -- bash
@@ -101,13 +101,13 @@ kubectl describe pod $POD_MININET -n tp-net
 kubectl logs $POD_MININET -n tp-net
 
 
-kubectl exec -it $(kubectl get pods -n tp-net -l app.kubernetes.io/name=oai-upf -o name) -n tp-net -- sh
+kubectl exec -it $(kubectl get pods -n core -l app.kubernetes.io/name=oai-upf -o name) -n core -- sh
 ip route add 10.0.1.0/24 via 172.21.8.200
 ip route add 10.0.3.0/24 via 172.21.8.200
 
-kubectl exec -it $(kubectl get pods -n tp-net -l app.kubernetes.io/name=oai-amf -o name) -n tp-net -c network-tools -- sh 
+kubectl exec -it $(kubectl get pods -n core -l app.kubernetes.io/name=oai-amf -o name) -n core -c network-tools -- sh 
 
-export POD-AMF=$(kubectl get pods -n tp-net -l app.kubernetes.io/name=oai-amf -o name) -n tp-net -c network-tools -- sh 
+export POD-AMF=$(kubectl get pods -n core -l app.kubernetes.io/name=oai-amf -o name) -n core -c network-tools -- sh 
 
 ip route add 10.0.1.0/24 via 172.21.6.200
 ip route add 10.0.2.0/24 via 172.21.6.200
@@ -127,7 +127,7 @@ sudo chmod -R 750 /mnt/data/mysql
 
 # Instala o Core 5G
 helm install oai-core core-helm-charts/oai-5g-core/oai-5g-basic/ \
-  -n tp-net \
+  -n core \
   -f core-helm-charts/oai-5g-core/oai-5g-basic/values.yaml \
   --set mysql.persistence.storageClass="manual-storage" \
   --set mysql.persistence.existingClaim="oai-core-mysql" \

@@ -23,7 +23,7 @@ See [`open5gs/README.md`](open5gs/README.md) for full details on the wrapper des
 
 - `helm` (v3) and `kubectl`
 - Multus CNI installed (used for the AMF N2 / UPF N3 static-IP interfaces)
-- Target namespace exists (`tp-net` in the examples)
+- Target namespace exists (`core` in the examples)
 
 ### Install
 
@@ -32,14 +32,14 @@ See [`open5gs/README.md`](open5gs/README.md) for full details on the wrapper des
 cd open5gs && ./build.sh && cd ..
 
 # 2) Install the core (NADs are part of the release)
-helm install open5gs open5gs/open5gs -n tp-net --post-renderer open5gs/post-render.sh
+helm install open5gs open5gs/open5gs -n core --post-renderer open5gs/post-render.sh
 ```
 
 From inside `open5gs/`:
 
 ```bash
 ./build.sh
-helm install open5gs open5gs -n tp-net --post-renderer ./post-render.sh
+helm install open5gs open5gs -n core --post-renderer ./post-render.sh
 ```
 
 > `build.sh` only needs to be re-run when `open5gs/open5gs/charts/` is missing
@@ -59,18 +59,18 @@ selected with `multus.mode` in `open5gs/open5gs/values.yaml`:
 Switch mode on a running deployment:
 
 ```bash
-helm upgrade open5gs open5gs/open5gs -n tp-net --post-renderer open5gs/post-render.sh --set multus.mode=direct
-kubectl rollout restart deploy/open5gs-amf deploy/open5gs-upf -n tp-net   # re-apply interfaces
+helm upgrade open5gs open5gs/open5gs -n core --post-renderer open5gs/post-render.sh --set multus.mode=direct
+kubectl rollout restart deploy/open5gs-amf deploy/open5gs-upf -n core   # re-apply interfaces
 ```
 
 ### Verify
 
 ```bash
-kubectl get pods -n tp-net -o wide                          # open5gs-* Running
-kubectl get network-attachment-definitions -n tp-net        # open5gs-amf-n2 / open5gs-upf-n3
-kubectl exec -n tp-net deploy/open5gs-amf -- ip addr        # n2 interface present
-kubectl exec -n tp-net deploy/open5gs-upf -- ip addr        # n3 interface present
-kubectl logs -n tp-net deploy/open5gs-amf --tail=50         # N2/NGAP started
+kubectl get pods -n core -o wide                          # open5gs-* Running
+kubectl get network-attachment-definitions -n core        # open5gs-amf-n2 / open5gs-upf-n3
+kubectl exec -n core deploy/open5gs-amf -- ip addr        # n2 interface present
+kubectl exec -n core deploy/open5gs-upf -- ip addr        # n3 interface present
+kubectl logs -n core deploy/open5gs-amf --tail=50         # N2/NGAP started
 ```
 
 The WebUI is exposed as a NodePort (default `30002`): `http://<node>:30002`.
@@ -94,7 +94,7 @@ in the core `open5gs/values.yaml`); the UPF NATs the user plane out through
 ## Uninstall Open5GS
 
 ```bash
-helm uninstall open5gs -n tp-net
+helm uninstall open5gs -n core
 ```
 
 This removes the deployments, services, the Multus NADs and the chart-managed
@@ -109,5 +109,5 @@ If you also want to remove the namespace-level NAD resources on a manual cleanup
 (only needed if the release was force-deleted):
 
 ```bash
-kubectl delete network-attachment-definition open5gs-amf-n2 open5gs-upf-n3 -n tp-net
+kubectl delete network-attachment-definition open5gs-amf-n2 open5gs-upf-n3 -n core
 ```

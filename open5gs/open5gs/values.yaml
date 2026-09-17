@@ -16,7 +16,7 @@ multus:
   amf:
     enabled: true
     name: open5gs-amf-n2
-    namespace: tp-net
+    namespace: core
     type: macvlan
     master: ens18
     mode: bridge
@@ -26,7 +26,7 @@ multus:
   upf:
     enabled: true
     name: open5gs-upf-n3
-    namespace: tp-net
+    namespace: core
     type: macvlan
     master: ens18
     mode: bridge

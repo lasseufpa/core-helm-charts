@@ -11,7 +11,7 @@
 # 5g-charts stays byte-for-byte untouched.
 #
 #   ./build.sh
-#   helm install open5gs open5gs/ -n tp-net --post-renderer ./post-render.sh
+#   helm install open5gs open5gs/ -n core --post-renderer ./post-render.sh
 #
 set -euo pipefail
 
@@ -47,5 +47,5 @@ cp -r "$STAGE/open5gs" "$WRAPPER/charts/open5gs"
 echo
 echo "Wrapper is ready: $WRAPPER"
 echo "Install:"
-echo "  helm install open5gs \"$WRAPPER\" -n tp-net --post-renderer \"$DIR/post-render.sh\""
+echo "  helm install open5gs \"$WRAPPER\" -n core --post-renderer \"$DIR/post-render.sh\""
 

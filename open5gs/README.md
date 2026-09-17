@@ -49,14 +49,14 @@ Helm requires chart dependencies vendored into a `charts/` dir, which we refuse 
 ./build.sh
 
 # 2. Install the wrapper (NADs are part of this release, no separate apply needed)
-helm install open5gs open5gs/ -n tp-net --post-renderer ./post-render.sh
+helm install open5gs open5gs/ -n core --post-renderer ./post-render.sh
 ```
 
 From the repo root (`/home/k8s-admin/kauan/core-helm-charts`):
 
 ```bash
 cd open5gs && ./build.sh
-helm install open5gs open5gs/open5gs -n tp-net --post-renderer open5gs/post-render.sh
+helm install open5gs open5gs/open5gs -n core --post-renderer open5gs/post-render.sh
 ```
 
 ## Uninstall
@@ -64,7 +64,7 @@ helm install open5gs open5gs/open5gs -n tp-net --post-renderer open5gs/post-rend
 Remove the release — deployments, services, the chart-managed `open5gs-mongodb` PVC, **and the Multus NADs** (they are part of the release):
 
 ```bash
-helm uninstall open5gs -n tp-net
+helm uninstall open5gs -n core
 ```
 
 > **Note:** `helm uninstall` deletes the `open5gs-mongodb` PVC created by the chart, so MongoDB data is wiped. If you want to keep the data across re-installs, the PVC must be protected (e.g., add `helm.sh/resource-policy: keep` to the mongodb persistence annotations) or backed up before uninstalling.
@@ -78,7 +78,7 @@ helm uninstall open5gs -n tp-net
 - **Network mode (Mininet vs direct)**: the core supports the same two topologies as the gNB NAD files in `ran-helm-charts/ocudu-gnb/`, selected with `multus.mode` in `open5gs/values.yaml`:
   - `mininet` (default): the AMF/UPF NADs add routes to the Mininet subnets (defined in `multus.mininetRoutes`) — used with `ocudu-nads-mininet.yaml`.
   - `direct`: no Mininet routes — the gNB sits directly on the core subnets — used with `ocudu-nads.yaml`.
-  To switch: set `multus.mode` (or `helm upgrade ... --set multus.mode=direct`), then recreate the AMF/UPF pods so the CNI reapplies the interfaces: `kubectl rollout restart deploy/open5gs-amf deploy/open5gs-upf -n tp-net`.
+  To switch: set `multus.mode` (or `helm upgrade ... --set multus.mode=direct`), then recreate the AMF/UPF pods so the CNI reapplies the interfaces: `kubectl rollout restart deploy/open5gs-amf deploy/open5gs-upf -n core`.
 - **Upgrading the base**: to move to a newer 5g-charts tag, checkout the tag in `5g-charts/`, re-run `./build.sh`, and re-verify the overrides in `open5gs/values.yaml` still match.
 
 
