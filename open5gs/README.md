@@ -49,14 +49,18 @@ Helm requires chart dependencies vendored into a `charts/` dir, which we refuse 
 ./build.sh
 
 # 2. Install the wrapper (NADs are part of this release, no separate apply needed)
-helm install open5gs open5gs/ -n core --post-renderer ./post-render.sh
+helm upgrade --install open5gs open5gs/ -n core --create-namespace \
+  --post-renderer ./post-render.sh \
+  --wait --wait-for-jobs --timeout 15m
 ```
 
 From the repo root (`/home/k8s-admin/kauan/core-helm-charts`):
 
 ```bash
 cd open5gs && ./build.sh
-helm install open5gs open5gs/open5gs -n core --post-renderer open5gs/post-render.sh
+helm upgrade --install open5gs open5gs/open5gs -n core --create-namespace \
+  --post-renderer open5gs/post-render.sh \
+  --wait --wait-for-jobs --timeout 15m
 ```
 
 ## Uninstall
@@ -72,7 +76,15 @@ helm uninstall open5gs -n core
 ## Notes
 
 - **MongoDB storage**: The chart's `mongodb` subchart (architecture `standalone`) creates its own `PersistentVolumeClaim` named `<release>-mongodb` with `storageClassName: local-path` and `8Gi`. No external PVC/PV manifests are required — do not apply `mongodb-pvc-local-path.yaml` or `open5gs-pv-pvc.yaml` from the old repo.
-- **Subscribers**: Added via the `populate` init/deployment job (`open5gs-dbctl add_ue_with_apn ...`) configured in `open5gs/values.yaml`.
+- **Subscribers**: The wrapper's `subscriberJob` values contain the four
+  original subscribers plus a compact range (`startImsi` + `count`) for the
+  360 UERANSIM subscribers (`001010000000200`–`001010000000559`). The wrapper
+  renders a Kubernetes Job that waits for MongoDB and submits the subscribers
+  in one ordered bulk write; the pristine `5g-charts` dependency is not
+  modified. The write inserts only missing IMSIs and leaves existing subscriber
+  credentials and SQN unchanged. A hash of the Job configuration is part of its
+  name, so a subscriber configuration change creates a new reconciliation Job.
+  Use `--wait --wait-for-jobs` so Helm only returns after registration finishes.
 - **Networking**: the wrapper renders static-IP Multus networks for the AMF N2 and UPF N3 (addresses configured in `open5gs/values.yaml` under `multus.*`); the values reference them via `podAnnotations` and the N2/N3 interface config.
 - **UE data plane (NAT)**: UEs get IPv4s from the UE-IP pool (DNN and pool are configured in the SMF/UPF `values.yaml`), and the UPF NATs them out via `ogstun`→`eth0` (`enableNAT: true`). For **downlink** (internet replies) to reach the UE, the RAN must advertise a reachable N3 `ext_addr` (not `0.0.0.0`) — see `ran-helm-charts/ocudu-gnb/README.md` (“N2/N3 overrides”).
 - **Network mode (Mininet vs direct)**: the core supports the same two topologies as the gNB NAD files in `ran-helm-charts/ocudu-gnb/`, selected with `multus.mode` in `open5gs/values.yaml`:
@@ -80,5 +92,3 @@ helm uninstall open5gs -n core
   - `direct`: no Mininet routes — the gNB sits directly on the core subnets — used with `ocudu-nads.yaml`.
   To switch: set `multus.mode` (or `helm upgrade ... --set multus.mode=direct`), then recreate the AMF/UPF pods so the CNI reapplies the interfaces: `kubectl rollout restart deploy/open5gs-amf deploy/open5gs-upf -n core`.
 - **Upgrading the base**: to move to a newer 5g-charts tag, checkout the tag in `5g-charts/`, re-run `./build.sh`, and re-verify the overrides in `open5gs/values.yaml` still match.
-
-

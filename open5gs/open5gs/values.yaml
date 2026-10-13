@@ -42,22 +42,51 @@ multus:
       - dst: 10.0.3.0/24
         gw: 172.21.8.200
 
+# Subscriber provisioning belongs to this wrapper, not to the pristine
+# 5g-charts dependency. The Job inserts only IMSIs that are not already in DB.
+subscriberJob:
+  enabled: true
+  # Increment when the Job template changes in a way that must create a new Job.
+  templateVersion: 2
+  dbURI: "mongodb://{{ .Release.Name }}-mongodb/open5gs"
+  image:
+    repository: gradiant/open5gs-dbctl
+    tag: 0.10.3
+    pullPolicy: IfNotPresent
+  backoffLimit: 6
+  retrySeconds: 5
+  nodeSelector:
+    kubernetes.io/hostname: ka6g-dev-wk00
+  individualSubscribers:
+    - imsi: "001010000000100"
+      key: "fec86ba6eb707ed08905757b1bb44b8f"
+      opc: "C42449363BBAD02B66D16BC975D77CC1"
+      dnn: "oai-1"
+    - imsi: "001010000000110"
+      key: "80ccfbf4692871aeb82087c05b93dfe4"
+      opc: "994f13b54b5cfade393eb654c55f6bea"
+      dnn: "oai-1"
+    - imsi: "001010000000115"
+      key: "DB25124157101AA967CCC0FB6DABC1FC"
+      opc: "4993B6114D4C78BD98BED6BBEFDA5C86"
+      dnn: "oai-1"
+    - imsi: "001010000000116"
+      key: "94E67B4762A8F963DD043C21B9A58EDF"
+      opc: "B258987B6B53D31A7FC7AB64D3A71424"
+      dnn: "oai-1"
+  range:
+    startImsi: "001010000000200"
+    count: 360
+    key: "80ccfbf4692871aeb82087c05b93dfe4"
+    opc: "994f13b54b5cfade393eb654c55f6bea"
+    dnn: "oai-1"
+
 open5gs:
   dbURI: "mongodb://{{ .Release.Name }}-mongodb/open5gs"
 
+  # Disabled: subscriber registration is handled by the wrapper Job above.
   populate:
-    enabled: true
-    nodeSelector:
-      kubernetes.io/hostname: ka6g-dev-wk00
-    image:
-      registry: docker.io
-      repository: gradiant/open5gs-dbctl
-      tag: 0.10.3
-      pullPolicy: IfNotPresent
-    initCommands:
-    - open5gs-dbctl add_ue_with_apn 001010000000100 fec86ba6eb707ed08905757b1bb44b8f C42449363BBAD02B66D16BC975D77CC1 oai-1
-    - open5gs-dbctl add_ue_with_apn 001010000000115 DB25124157101AA967CCC0FB6DABC1FC 4993B6114D4C78BD98BED6BBEFDA5C86 oai-1
-    - open5gs-dbctl add_ue_with_apn 001010000000116 94E67B4762A8F963DD043C21B9A58EDF B258987B6B53D31A7FC7AB64D3A71424 oai-1
+    enabled: false
 
   # Common
   mongodb:
