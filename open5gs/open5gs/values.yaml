@@ -47,7 +47,31 @@ multus:
 subscriberJob:
   enabled: true
   # Increment when the Job template changes in a way that must create a new Job.
-  templateVersion: 2
+  # (v3: per-slice subscription + default_indicator validation; v4: per-subscriber
+  # `slices` override, reconciled on every run for the explicitly configured UEs.)
+  templateVersion: 4
+  # DEFAULT subscription: the S-NSSAIs every subscriber provisioned by this Job
+  # is subscribed to, unless the subscriber declares its own `slices:` list (see
+  # individualSubscribers below). Subscribers generated from `range` have no
+  # per-subscriber override and therefore get this default.
+  # The S-NSSAIs must be a subset of the S-NSSAIs the gNB serves
+  # (ran-helm-charts/ocudu-gnb/values.yaml -> cu_cp.amf...tai_slice_support_list
+  # / cell_cfg.slicing) and of the AMF/NSSF config below
+  # (open5gs.amf.config.plmnList[].s_nssai, open5gs.nssf.config.nsiList):
+  # Open5GS puts a slice in the Allowed NSSAI only when it is subscribed here
+  # AND supported by the AMF, so a UE cannot use SST 2/3 without an entry below.
+  # Exactly one slice must set default_indicator: true (the slice used when the
+  # UE does not request one) - the Job fails fast otherwise. The same rule
+  # applies to every per-subscriber `slices` list.
+  # `sd` is optional: omit it for the default SD ("no SD" = 0xffffff), which is
+  # what this testbed uses. Accepts decimal or "0x..." form when set.
+  slices:
+    - sst: 1
+      default_indicator: true
+    - sst: 2
+      default_indicator: false
+    - sst: 3
+      default_indicator: false
   dbURI: "mongodb://{{ .Release.Name }}-mongodb/open5gs"
   image:
     repository: gradiant/open5gs-dbctl
@@ -57,23 +81,84 @@ subscriberJob:
   retrySeconds: 5
   nodeSelector:
     kubernetes.io/hostname: ka6g-dev-wk00
+  # Per-subscriber entries below override these defaults with their own
+  # `slices:` and `dnns:` lists; subscribers without an explicit `slices` list
+  # keep the default above.
+  #
+  # `dnn` names a single session per slice; `dnns` provisions one session per
+  # entry, which is how a subscriber is given more than one DNN. Keep the
+  # default data DNN FIRST: when a UE omits the DNN IE the AMF substitutes
+  # session[0].name (5GMM, gmm_handle_ul_nas_transport), so the first entry
+  # defines the session such a UE obtains.
+  #
+  # Sessions are provisioned per slice: every slice listed for a subscriber
+  # carries the same session list.
+  #
+  # A `slices:` list on an individual subscriber REPLACES the default above for
+  # that IMSI. Such a subscriber is RECONCILED on every Job run ($set of the
+  # slice array), so the values file stays the authoritative source of its slice
+  # assignment - unlike the `range` subscribers, which stay insert-only.
+  # Credentials, SQN, AMBR and the session list of an existing IMSI are never
+  # modified.
+  #
+  # Every DNN a subscriber may request must also appear in
+  # open5gs.smf.config.subnetList and open5gs.upf.config.subnetList below: one
+  # subnet serves exactly one DNN, and the SMF advertises to the NRF only the
+  # DNNs of its own subnet list, so a missing entry leaves the AMF unable to
+  # discover an SMF for that DNN even when the session was accepted.
+  #
+  # Diagnosing the AMF warning "DNN Not Supported OR Not Subscribed in the
+  # Slice" (5GMM cause 27): Open5GS raises it from
+  # amf/src/gmm-handler.c:gmm_handle_ul_nas_transport() in two cases - (a) no
+  # subscribed slice S-NSSAI matches the requested one (the comparison covers
+  # SST AND SD, and a slice without `sd` carries the default 0xffffff), or (b) a
+  # matching slice has no session with the requested DNN. Only ACCEPTED requests
+  # are logged and the AMF substitutes session[0].name when the DNN IE is
+  # absent, so the SMF log alone cannot show which DNN a UE asked for: to
+  # identify a rejected request, subscribe the candidate S-NSSAI/DNN
+  # temporarily, read the accepted-session line ("UE SUPI[...] DNN[...]
+  # S-NSSAI[...]") and then narrow the subscription back.
   individualSubscribers:
     - imsi: "001010000000100"
       key: "fec86ba6eb707ed08905757b1bb44b8f"
       opc: "C42449363BBAD02B66D16BC975D77CC1"
       dnn: "oai-1"
+      dnns:
+        - "oai-1"
+        - "ims"
+      slices:
+        - sst: 1
+          default_indicator: true
     - imsi: "001010000000110"
       key: "80ccfbf4692871aeb82087c05b93dfe4"
       opc: "994f13b54b5cfade393eb654c55f6bea"
       dnn: "oai-1"
+      dnns:
+        - "oai-1"
+        - "ims"
+      slices:
+        - sst: 1
+          default_indicator: true
     - imsi: "001010000000115"
       key: "DB25124157101AA967CCC0FB6DABC1FC"
       opc: "4993B6114D4C78BD98BED6BBEFDA5C86"
       dnn: "oai-1"
+      dnns:
+        - "oai-1"
+        - "ims"
+      slices:
+        - sst: 2
+          default_indicator: true
     - imsi: "001010000000116"
       key: "94E67B4762A8F963DD043C21B9A58EDF"
       opc: "B258987B6B53D31A7FC7AB64D3A71424"
       dnn: "oai-1"
+      dnns:
+        - "oai-1"
+        - "ims"
+      slices:
+        - sst: 3
+          default_indicator: true
   range:
     startImsi: "001010000000200"
     count: 360
@@ -116,6 +201,12 @@ open5gs:
         #- subnet: 10.45.0.1/16
         - addr: 10.45.0.1/16
           dnn: oai-1
+        # One pool per DNN: a single `addr` cannot serve two DNNs. The SMF
+        # advertises the DNNs of this list to the NRF, so a DNN that is missing
+        # here cannot be discovered by the AMF and its sessions fail after being
+        # accepted.
+        - addr: 10.46.0.1/16
+          dnn: ims
 
   upf:
     enabled: true
@@ -133,6 +224,14 @@ open5gs:
         - addr: 10.45.0.1/16
           dnn: oai-1
           dev: ogstun
+          createDev: true
+          enableNAT: true
+        # Each subnet gets its own device: the rendered UPF entrypoint emits one
+        # createDev block per subnet entry and exits if the device already
+        # exists, so two entries must not share a `dev`.
+        - addr: 10.46.0.1/16
+          dnn: ims
+          dev: ogstun2
           createDev: true
           enableNAT: true
 
@@ -202,8 +301,18 @@ open5gs:
         - plmn_id:
             mcc: "001"
             mnc: "01"
+          # S-NSSAIs the AMF serves (rendered as amf.plmn_support[].s_nssai).
+          # Must cover every slice the gNB advertises in its NG Setup
+          # (tai_slice_support_list) and every slice the subscribers are
+          # provisioned with (subscriberJob.slices). sd "0xffffff" is the
+          # default SD / "no SD", matching the gNB (sd: 0xffffff -> SD IE
+          # omitted on the wire).
           s_nssai:
             - sst: 1
+              sd: "0xffffff"
+            - sst: 2
+              sd: "0xffffff"
+            - sst: 3
               sd: "0xffffff"
 
   ausf:
@@ -230,10 +339,23 @@ open5gs:
       kubernetes.io/hostname: ka6g-dev-wk00
     config:
       nsiList:
+        # One NSI per served S-NSSAI (rendered as nssf.nsi[].s_nssai). Keep in
+        # sync with open5gs.amf.config.plmnList[].s_nssai and with
+        # subscriberJob.slices.
         - nrf:
             hostname: ""  # if empty default is autogenerated open5gs svc fullname
             port: 7777
           sst: 1
+          sd: "0xffffff"
+        - nrf:
+            hostname: ""
+            port: 7777
+          sst: 2
+          sd: "0xffffff"
+        - nrf:
+            hostname: ""
+            port: 7777
+          sst: 3
           sd: "0xffffff"
   pcf:
     enabled: true

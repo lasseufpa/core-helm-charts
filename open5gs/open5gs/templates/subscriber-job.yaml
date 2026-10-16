@@ -69,8 +69,13 @@ spec:
               mongosh "${DB_URI}" --quiet <<'MONGO'
               const individualSubscribers = {{ toJson $job.individualSubscribers }};
               const imsiRange = {{ toJson $range }};
+              const subscriberSlices = {{ toJson $job.slices }};
               const subscribers = individualSubscribers.slice();
               const startImsi = BigInt(imsiRange.startImsi);
+
+              if (subscriberSlices.length < 1) {
+                throw new Error("subscriberJob.slices must contain at least one S-NSSAI");
+              }
 
               for (let offset = 0; offset < imsiRange.count; offset++) {
                 const imsi = (startImsi + BigInt(offset)).toString().padStart(15, "0");
@@ -85,6 +90,77 @@ spec:
                 });
               }
 
+              // Subscription of a provisioned subscriber: an explicit `slices`
+              // list on the subscriber itself wins over the Job-wide default
+              // (used by the range-generated UEs).
+              function effectiveSlices(subscriber) {
+                return subscriber.slices && subscriber.slices.length > 0 ? subscriber.slices : subscriberSlices;
+              }
+
+              function hasExplicitSlices(subscriber) {
+                return Boolean(subscriber.slices && subscriber.slices.length > 0);
+              }
+
+              // DNNs provisioned under every slice of a subscriber: the same
+              // session is repeated for each entry, so a UE may establish a PDU
+              // session on any of them (`dnn` alone is the normal single-DNN
+              // case). Open5GS matches the requested DNN against these names.
+              function effectiveDnns(subscriber) {
+                if (subscriber.dnns && subscriber.dnns.length > 0) {
+                  return subscriber.dnns;
+                }
+                return [subscriber.dnn];
+              }
+
+              // Every subscriber must end up subscribed to exactly one default
+              // slice, otherwise Open5GS has no slice to fall back on.
+              for (const subscriber of subscribers) {
+                const defaults = effectiveSlices(subscriber).filter((slice) => slice.default_indicator === true);
+                if (defaults.length !== 1) {
+                  throw new Error(`subscriber ${subscriber.imsi} must be subscribed to exactly one slice with default_indicator: true, got ${defaults.length}`);
+                }
+              }
+
+              function makeSessionDocument(dnn) {
+                return {
+                  name: dnn,
+                  type: NumberInt(3),
+                  qos: {
+                    index: NumberInt(9),
+                    arp: {
+                      priority_level: NumberInt(8),
+                      pre_emption_capability: NumberInt(1),
+                      pre_emption_vulnerability: NumberInt(2)
+                    }
+                  },
+                  ambr: {
+                    downlink: {value: NumberInt(1000000000), unit: NumberInt(0)},
+                    uplink: {value: NumberInt(1000000000), unit: NumberInt(0)}
+                  },
+                  pcc_rule: [],
+                  _id: new ObjectId()
+                };
+              }
+
+              // One slice document per effective S-NSSAI. Each slice gets its own
+              // copy of every session (Open5GS looks a session up by S-NSSAI +
+              // DNN, so each DNN must exist under every slice the UE may
+              // establish a PDU session on).
+              function makeSliceDocument(slice, dnns) {
+                const sliceDocument = {
+                  sst: NumberInt(slice.sst),
+                  default_indicator: slice.default_indicator === true,
+                  session: dnns.map((dnn) => makeSessionDocument(dnn)),
+                  _id: new ObjectId()
+                };
+                // A missing SD means Open5GS' default SD ("no SD", 0xffffff),
+                // which is what the gNB and the slices in values.yaml use.
+                if (slice.sd !== undefined && slice.sd !== null) {
+                  sliceDocument.sd = NumberInt(Number(slice.sd));
+                }
+                return sliceDocument;
+              }
+
               function makeSubscriberDocument(subscriber) {
                 return {
                   _id: new ObjectId(),
@@ -95,29 +171,7 @@ spec:
                   mme_host: [],
                   mm_realm: [],
                   purge_flag: [],
-                  slice: [{
-                    sst: NumberInt(1),
-                    default_indicator: true,
-                    session: [{
-                      name: subscriber.dnn,
-                      type: NumberInt(3),
-                      qos: {
-                        index: NumberInt(9),
-                        arp: {
-                          priority_level: NumberInt(8),
-                          pre_emption_capability: NumberInt(1),
-                          pre_emption_vulnerability: NumberInt(2)
-                        }
-                      },
-                      ambr: {
-                        downlink: {value: NumberInt(1000000000), unit: NumberInt(0)},
-                        uplink: {value: NumberInt(1000000000), unit: NumberInt(0)}
-                      },
-                      pcc_rule: [],
-                      _id: new ObjectId()
-                    }],
-                    _id: new ObjectId()
-                  }],
+                  slice: effectiveSlices(subscriber).map((slice) => makeSliceDocument(slice, effectiveDnns(subscriber))),
                   security: {
                     k: subscriber.key,
                     op: null,
@@ -137,16 +191,38 @@ spec:
                 };
               }
 
-              const operations = subscribers.map((subscriber) => ({
-                updateOne: {
-                  filter: {imsi: subscriber.imsi},
-                  update: {$setOnInsert: makeSubscriberDocument(subscriber)},
-                  upsert: true
+              // Subscribers with an explicit `slices` list have their slice array
+              // reconciled on every run: the values file is the authoritative
+              // source of which slice they are attached to. Every other field -
+              // and every subscriber without an explicit list, i.e. the whole
+              // `range` - keeps the insert-only behaviour ($setOnInsert), so
+              // credentials, SQN, AMBR and sessions of an IMSI that already
+              // exists are never touched.
+              const operations = subscribers.map((subscriber) => {
+                const document = makeSubscriberDocument(subscriber);
+                if (!hasExplicitSlices(subscriber)) {
+                  return {
+                    updateOne: {
+                      filter: {imsi: subscriber.imsi},
+                      update: {$setOnInsert: document},
+                      upsert: true
+                    }
+                  };
                 }
-              }));
+
+                const insertOnly = Object.assign({}, document);
+                delete insertOnly.slice;
+                return {
+                  updateOne: {
+                    filter: {imsi: subscriber.imsi},
+                    update: {$set: {slice: document.slice}, $setOnInsert: insertOnly},
+                    upsert: true
+                  }
+                };
+              });
 
               const result = db.subscribers.bulkWrite(operations, {ordered: true});
-              print(`Subscriber reconciliation complete: ${subscribers.length} configured, ${result.upsertedCount} inserted, ${result.matchedCount} already present`);
+              print(`Subscriber reconciliation complete: ${subscribers.length} configured, ${result.upsertedCount} inserted, ${result.matchedCount} already present, ${result.modifiedCount} slice subscription(s) updated`);
               MONGO
           resources:
             requests:

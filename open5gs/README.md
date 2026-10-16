@@ -73,20 +73,135 @@ helm uninstall open5gs -n core
 
 > **Note:** `helm uninstall` deletes the `open5gs-mongodb` PVC created by the chart, so MongoDB data is wiped. If you want to keep the data across re-installs, the PVC must be protected (e.g., add `helm.sh/resource-policy: keep` to the mongodb persistence annotations) or backed up before uninstalling.
 
+## Network slicing (SST 1/2/3)
+
+The deployment serves three slices — SST 1, 2 and 3 — all with the **default SD**
+("no SD" = `0xffffff`), which is what the gNB/UEs use. The S-NSSAIs must agree in
+all of these places:
+
+| Where | What |
+| --- | --- |
+| `open5gs.amf.config.plmnList[].s_nssai` | S-NSSAIs the AMF serves (`amf.plmn_support`) |
+| `open5gs.nssf.config.nsiList` | One NSI per S-NSSAI (`nssf.nsi`) |
+| `subscriberJob.slices` | S-NSSAIs each subscriber is subscribed to |
+| `ran-helm-charts/ocudu-gnb/values.yaml` | `tai_slice_support_list` and `cell_cfg.slicing` (non-O1) / `o1Config` (O1) |
+
+Each `subscriberJob.slices` entry is provisioned as one `slice[]` document with
+its own copy of the subscriber's DNN session (Open5GS looks the session up by
+S-NSSAI + DNN). Exactly one entry must set `default_indicator: true`; the Job
+fails fast otherwise. A per-subscriber `slices` list replaces the default for
+that IMSI and follows the same rules.
+
+### Per-subscriber overrides
+
+`subscriberJob.slices` is the **default** subscription, provisioned to the
+subscribers generated from `range`. Those are insert-only, so they keep that
+subscription once created.
+
+An entry under `subscriberJob.individualSubscribers` may instead declare its own
+`slices` and `dnns` lists. Such a subscriber is **reconciled** on every Job run:
+the Job `$set`s its `slice` array, so re-running `helm upgrade` after editing
+`values.yaml` is all that is needed to move it to another slice (a new Job is
+created because the Job name is a hash of the `subscriberJob` values).
+Everything else — credentials, SQN, AMBR and the session list of an existing
+IMSI — remains `$setOnInsert`-only, and subscribers *without* an explicit list
+are never modified once they exist.
+
+Keep the default data DNN **first** in every subscriber: when a UE omits the DNN
+IE the AMF substitutes the first subscribed session name (`gmm-handler.c`, the
+branch taken when the DNN is not present), so the first entry defines the session
+such a UE obtains. For the same reason, seeing a DNN in the SMF log is not proof
+that the UE asked for it.
+
+Beware the misleading name of the 5GMM cause 27 warning
+`DNN Not Supported OR Not Subscribed in the Slice`: Open5GS raises it from
+`src/amf/gmm-handler.c` (`gmm_handle_ul_nas_transport`) both when **no
+subscribed slice S-NSSAI matches the requested one** (the comparison covers SST
+*and* SD, and a slice entry without `sd` carries the default SD `0xffffff`) and
+when a matching slice has **no session with the requested DNN**. A UE can hit it
+for a slice it is not subscribed to *or* for a DNN that slice does not carry.
+
+Only **accepted** requests are logged, and the AMF does not log the DNN of a
+rejected one, so a cause 27 loop has to be diagnosed indirectly: subscribe the
+candidate S-NSSAI/DNN temporarily, read the accepted-session line
+(`UE SUPI[...] DNN[...] S-NSSAI[...]`), then narrow the subscription back to what
+is actually needed.
+
+A DNN subscribed here also needs an entry in `open5gs.smf.config.subnetList`:
+**the SMF advertises exactly the DNNs of its own subnet list to the NRF**, so
+without one the AMF accepts the session and then cannot discover an SMF for that
+DNN (`(NF discover) No [nsmf-pdusession]`). One subnet serves exactly one DNN, so
+every DNN needs its own pool (see below).
+
+For any other IMSI that is already in the DB and has no explicit list, update it
+by hand — this **writes** to the live subscriber DB (check the count first):
+
+```bash
+# read-only: how many existing subscribers lack SST 2/3
+kubectl -n core exec deploy/open5gs-mongodb -- mongosh "mongodb://localhost/open5gs" \
+  --quiet --eval 'print(db.subscribers.countDocuments({"slice.sst": {$nin: [2, 3]}}))'
+```
+
+```bash
+# read-write: add the missing slices, cloning the subscriber's default session
+kubectl -n core exec deploy/open5gs-mongodb -- mongosh "mongodb://localhost/open5gs" --quiet --eval '
+db.subscribers.find({"slice.sst": {$nin: [2, 3]}}).forEach(function (subscriber) {
+  const base = subscriber.slice.find((s) => s.default_indicator === true) || subscriber.slice[0];
+  [2, 3].forEach(function (sst) {
+    if (subscriber.slice.some((s) => s.sst === sst)) return;
+    subscriber.slice.push({
+      sst: sst,
+      default_indicator: false,
+      session: base.session.map((session) => Object.assign({}, session, {_id: new ObjectId()})),
+      _id: new ObjectId()
+    });
+  });
+  db.subscribers.updateOne({_id: subscriber._id}, {$set: {slice: subscriber.slice}});
+});'
+```
+
+One IP pool per **DNN**, not per slice: `oai-1` uses `10.45.0.0/16` and `ims`
+uses `10.46.0.0/16`, both listed in `open5gs.smf.config.subnetList` and
+`open5gs.upf.config.subnetList`. One `addr` cannot serve two DNNs, and a missing
+entry makes the session fail (see above). In the UPF each subnet needs its
+**own device** — `ogstun` and `ogstun2` — because the chart's entrypoint rejects
+a repeated `createDev` device ("already exists … set `createDev: false`"), which
+makes the container exit 1. To split the pools per *slice* instead, add
+`sst`/`sd` to the same entries with a distinct `addr` each.
+
 ## Notes
 
 - **MongoDB storage**: The chart's `mongodb` subchart (architecture `standalone`) creates its own `PersistentVolumeClaim` named `<release>-mongodb` with `storageClassName: local-path` and `8Gi`. No external PVC/PV manifests are required — do not apply `mongodb-pvc-local-path.yaml` or `open5gs-pv-pvc.yaml` from the old repo.
-- **Subscribers**: The wrapper's `subscriberJob` values contain the four
-  original subscribers plus a compact range (`startImsi` + `count`) for the
-  360 UERANSIM subscribers (`001010000000200`–`001010000000559`). The wrapper
+- **Subscribers**: The wrapper's `subscriberJob` values contain an explicit list
+  of subscribers plus a compact `range` (`startImsi` + `count`). The wrapper
   renders a Kubernetes Job that waits for MongoDB and submits the subscribers
   in one ordered bulk write; the pristine `5g-charts` dependency is not
   modified. The write inserts only missing IMSIs and leaves existing subscriber
-  credentials and SQN unchanged. A hash of the Job configuration is part of its
-  name, so a subscriber configuration change creates a new reconciliation Job.
+  credentials and SQN unchanged — the exception is the `slice` array of the
+  subscribers that declare an explicit `slices` list, which is reconciled on
+  every run. A hash of the Job configuration is part of its name, so a
+  subscriber configuration change creates a new reconciliation Job.
   Use `--wait --wait-for-jobs` so Helm only returns after registration finishes.
+  Every subscriber is provisioned with the S-NSSAIs listed in
+  `subscriberJob.slices` — see [Network slicing](#network-slicing-sst-123) for
+  the consistency rules and for extending already-provisioned subscribers.
 - **Networking**: the wrapper renders static-IP Multus networks for the AMF N2 and UPF N3 (addresses configured in `open5gs/values.yaml` under `multus.*`); the values reference them via `podAnnotations` and the N2/N3 interface config.
-- **UE data plane (NAT)**: UEs get IPv4s from the UE-IP pool (DNN and pool are configured in the SMF/UPF `values.yaml`), and the UPF NATs them out via `ogstun`→`eth0` (`enableNAT: true`). For **downlink** (internet replies) to reach the UE, the RAN must advertise a reachable N3 `ext_addr` (not `0.0.0.0`) — see `ran-helm-charts/ocudu-gnb/README.md` (“N2/N3 overrides”).
+- **UE data plane (NAT)**: UEs get IPv4s from the UE-IP pool (DNN and pool are configured in the SMF/UPF `values.yaml`), and the UPF NATs them out via `ogstun`→`eth0` (`enableNAT: true`) — the `ims` pool uses its own `ogstun2`. For **downlink** (internet replies) to reach the UE, the RAN must advertise a reachable N3 `ext_addr` (not `0.0.0.0`) — see `ran-helm-charts/ocudu-gnb/README.md` (“N2/N3 overrides”).
+- **Restarting a core NF changes its pod IP — restart the dependants too.** The
+  NFs cache the peers they discovered, so after `kubectl rollout restart` of one
+  NF the others keep dialling the *old* address and you get a mix of
+  `Failed to connect to <ip> port 7777: No route to host` (SBI, e.g. AMF→SMF) and
+  `Retry to association with peer <ip>:8805 failed` (PFCP, SMF→UPF) — the latter
+  aborts every new session immediately after creation, so sessions appear and
+  vanish. Restart in dependency order — **UPF, then SMF, then AMF/NSSF** — or
+  restart the whole set. Diagnose with
+  `kubectl -n core get pods -o custom-columns=NAME:.metadata.name,IP:.status.podIP`
+  and `kubectl -n core logs deploy/open5gs-amf | grep "No route to host"`.
+- **UE simulators may need a nudge after a core restart.** A UE simulator can
+  keep reporting its PDU session as active with the address it held before the
+  restart, so it never re-establishes the session the core lost: the UEs keep
+  re-registering while the SMF/UPF hold no session for them. Restart the UE pods
+  (or deregister the UEs) to restore the user plane.
 - **Network mode (Mininet vs direct)**: the core supports the same two topologies as the gNB NAD files in `ran-helm-charts/ocudu-gnb/`, selected with `multus.mode` in `open5gs/values.yaml`:
   - `mininet` (default): the AMF/UPF NADs add routes to the Mininet subnets (defined in `multus.mininetRoutes`) — used with `ocudu-nads-mininet.yaml`.
   - `direct`: no Mininet routes — the gNB sits directly on the core subnets — used with `ocudu-nads.yaml`.
