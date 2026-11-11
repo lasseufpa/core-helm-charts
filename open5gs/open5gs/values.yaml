@@ -28,7 +28,11 @@ multus:
     name: open5gs-upf-n3
     namespace: core
     type: macvlan
-    master: ens18
+    # Must name a NIC that exists on the node the UPF is pinned to
+    # (open5gs.upf.nodeSelector). Multus attaches the macvlan to that host NIC,
+    # so a master that is absent on that node leaves the pod in
+    # ContainerCreating ("failed to find master interface").
+    master: eno1
     mode: bridge
     ipamType: static
     ipAdd: 172.21.8.95
@@ -212,8 +216,10 @@ open5gs:
     enabled: true
     podAnnotations:
       k8s.v1.cni.cncf.io/networks: '[{"name":"open5gs-upf-n3","interface":"n3"}]'
+    # Co-located with the gNB so N3 (and therefore the UE user plane) does not
+    # leave the node. `multus.upf.master` above must match this node's NIC.
     nodeSelector:
-      kubernetes.io/hostname: ka6g-dev-wk00
+      kubernetes.io/hostname: ka6g-dev-wk05
     config:
       upf:
         gtpu:
