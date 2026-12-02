@@ -163,6 +163,29 @@ subscriberJob:
       slices:
         - sst: 3
           default_indicator: true
+    # Neither of these is reachable from `range` (it starts at ...200 and even
+    # the chart's own 360 stops at ...559), so they need explicit entries.
+    # No `slices` list => they inherit `subscriberJob.slices` above (SST 1 as
+    # default, plus 2 and 3), so the UE may use any of the three slices.
+    # NOTE: key/opc below are the shared TEST credentials also used by the
+    # `range` subscribers. If these IMSIs belong to real SIMs, replace them with
+    # the SIM's own K/OPc BEFORE the first Job run: credentials are
+    # $setOnInsert-only, so a wrong value cannot be corrected by re-running the
+    # Job (the subscriber document has to be deleted first).
+    - imsi: "001010000000600"
+      key: "80ccfbf4692871aeb82087c05b93dfe4"
+      opc: "994f13b54b5cfade393eb654c55f6bea"
+      dnn: "oai-1"
+      dnns:
+        - "oai-1"
+        - "ims"
+    - imsi: "001010000000602"
+      key: "80ccfbf4692871aeb82087c05b93dfe4"
+      opc: "994f13b54b5cfade393eb654c55f6bea"
+      dnn: "oai-1"
+      dnns:
+        - "oai-1"
+        - "ims"
   range:
     startImsi: "001010000000200"
     count: 360
