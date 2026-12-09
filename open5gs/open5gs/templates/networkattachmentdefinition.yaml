@@ -3,6 +3,13 @@
 {{-   $amfRoutes = printf ", \"routes\": %s" (.Values.multus.mininetRoutes.amf | toJson) }}
 {{- end }}
 {{- if .Values.multus.amf.enabled }}
+{{- /* The chart ships no address defaults on purpose: an AMF/N2 address belongs
+       to ONE core, and a scenario with two cores needs two different ones.
+       Failing here beats rendering a NAD that points at another core's (or
+       another site's) address. */}}
+{{-   if or (not .Values.multus.amf.master) (not .Values.multus.amf.ipAdd) (not .Values.multus.amf.netmask) }}
+{{-     fail "multus.amf.master, multus.amf.ipAdd and multus.amf.netmask are required: the chart carries no N2 address defaults (each core gets its own address from the scenario config)" }}
+{{-   end }}
 apiVersion: k8s.cni.cncf.io/v1
 kind: NetworkAttachmentDefinition
 metadata:
@@ -38,6 +45,9 @@ spec:
 {{-   $upfRoutes = printf ", \"routes\": %s" (.Values.multus.mininetRoutes.upf | toJson) }}
 {{- end }}
 {{- if .Values.multus.upf.enabled }}
+{{-   if or (not .Values.multus.upf.master) (not .Values.multus.upf.ipAdd) (not .Values.multus.upf.netmask) }}
+{{-     fail "multus.upf.master, multus.upf.ipAdd and multus.upf.netmask are required: the chart carries no N3 address defaults (each core gets its own address from the scenario config)" }}
+{{-   end }}
 apiVersion: k8s.cni.cncf.io/v1
 kind: NetworkAttachmentDefinition
 metadata:

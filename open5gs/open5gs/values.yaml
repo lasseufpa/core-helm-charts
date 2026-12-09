@@ -10,51 +10,76 @@ multus:
   # Core N2/N3 network topology. Mirrors the two gNB NAD options in
   # ran-helm-charts/ocudu-gnb/ (ocudu-nads.yaml vs ocudu-nads-mininet.yaml):
   #   - "mininet": core reaches the gNB behind the Mininet gateways
-  #     (adds routes to 10.0.2.0/24 and 10.0.3.0/24).
+  #     (adds the routes listed under `mininetRoutes`).
   #   - "direct":  the gNB is directly on the core subnets, no routes needed.
-  mode: mininet
+  #
+  # Every ADDRESS below is scenario data, not chart data: one core = one NF set,
+  # so a scenario with several cores needs several distinct AMF/UPF pairs, and
+  # the runner renders one block per core (runner/render/core.py). This chart
+  # therefore carries NO address defaults -- an unset address is a template
+  # error rather than a silent reuse of the previous site's (or the previous
+  # core's) address.
+  mode: direct
   amf:
     enabled: true
     name: open5gs-amf-n2
     namespace: core
     type: macvlan
-    master: ens18
+    # REQUIRED. NIC of the node the AMF is pinned to (open5gs.amf.nodeSelector).
+    # Multus attaches the macvlan to that host NIC, so a master absent on that
+    # node leaves the pod in ContainerCreating ("failed to find master
+    # interface").
+    master: ""
     mode: bridge
     ipamType: static
-    ipAdd: 172.21.6.94
-    netmask: 22
-    # Pinned MAC. macvlan otherwise invents a random MAC per pod sandbox while
-    # the address stays static, so every AMF recreation invalidates the gNB's
-    # neighbour entry for this IP: the gNB keeps sending NGAP to a dead MAC, its
-    # N2 connect times out, and it re-opens associations until Open5GS drops the
-    # duplicate. A deterministic MAC keeps the IP<->MAC pair stable for as long
-    # as the address is. Changing it requires recreating the AMF pod.
-    mac: "02:aa:00:15:06:5e"
+    # REQUIRED. The AMF's N2 address and its prefix length, in the two fields
+    # the NAD template concatenates ("<ipAdd>/<netmask>").
+    ipAdd: ""
+    netmask: ""
+    # REQUIRED, and it must be unique per core. macvlan otherwise invents a
+    # random MAC per pod sandbox while the address stays static, so every AMF
+    # recreation invalidates the gNB's cached IP -> MAC pair: the gNB keeps
+    # sending NGAP to a dead MAC, its N2 connect times out, and it re-opens
+    # associations until Open5GS drops the duplicate. A deterministic MAC keeps
+    # the pair stable for as long as the address is. Changing it requires
+    # recreating the AMF pod.
+    mac: ""
+    # Optional rendezvous for gNBs that reach this core over the POD network
+    # (`gnbs[].n2n3: pod-net`) instead of the core's own L2. It is a PINNED
+    # ClusterIP for two reasons: the gNB config carries it as a literal (the O1
+    # datastore's `remoteAddress` is an ip-address leaf, so a Service NAME is
+    # not an option), and a pinned ClusterIP keeps that literal valid across
+    # every AMF restart -- which is exactly what a pod IP cannot do.
+    # Empty = no Service; only core-L2 gNBs can be served.
+    serviceIp: ""
+    serviceName: open5gs-amf-n2-svc
   upf:
     enabled: true
     name: open5gs-upf-n3
     namespace: core
     type: macvlan
-    # Must name a NIC that exists on the node the UPF is pinned to
-    # (open5gs.upf.nodeSelector). Multus attaches the macvlan to that host NIC,
-    # so a master that is absent on that node leaves the pod in
-    # ContainerCreating ("failed to find master interface").
-    master: eno1
+    # REQUIRED. NIC of the node the UPF is pinned to (open5gs.upf.nodeSelector),
+    # same constraint as `multus.amf.master` above.
+    master: ""
     mode: bridge
     ipamType: static
-    ipAdd: 172.21.8.95
-    netmask: 22
-    # Pinned for the same reason as `multus.amf.mac` above. This is the N3
-    # (GTP-U) peer of the gNB, so a stale entry here costs the user plane.
-    mac: "02:aa:00:15:08:5f"
-  # Routes added to the NADs only when mode is "mininet".
+    # REQUIRED. The UPF's N3 (GTP-U) address. It is the N3 peer of every gNB
+    # attached to this core.
+    ipAdd: ""
+    netmask: ""
+    # REQUIRED, unique per core; pinned for the same reason as
+    # `multus.amf.mac` above, and a stale entry here costs the user plane.
+    mac: ""
+    # Pinned ClusterIP for pod-network gNBs, exactly like `multus.amf.serviceIp`
+    # above (GTP-U/UDP 2152 through the Service).
+    serviceIp: ""
+    serviceName: open5gs-upf-n3-svc
+  # Routes added to the NADs only when mode is "mininet". One entry per radio
+  # that reaches this core through the emulated fabric, so the list is derived
+  # from the scenario and ships empty.
   mininetRoutes:
-    amf:
-      - dst: 10.0.2.0/24
-        gw: 172.21.6.200
-    upf:
-      - dst: 10.0.3.0/24
-        gw: 172.21.8.200
+    amf: []
+    upf: []
 
 # Subscriber provisioning belongs to this wrapper, not to the pristine
 # 5g-charts dependency. The Job inserts only IMSIs that are not already in DB.

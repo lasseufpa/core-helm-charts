@@ -50,6 +50,7 @@ STATIC_ADDRESS_SUFFIXES = ("-amf", "-upf")
 _MULTUS_ANNOTATION = "k8s.v1.cni.cncf.io/networks"
 
 _NAME = re.compile(r"^  name: (\S+)\s*$", re.MULTILINE)
+_NAME_IN_DOC = re.compile(r"^  name: (\S+)\s*$", re.MULTILINE)
 _TOP_SPEC = re.compile(r"^spec:\s*$", re.MULTILINE)
 _STRATEGY = re.compile(r"^  strategy:\s*$")
 
@@ -108,8 +109,52 @@ def main() -> int:
     # `---` on its own line separates Helm's documents; keep the separator so
     # the output stays a valid multi-document stream.
     documents = re.split(r"(?m)^---$", rendered)
-    sys.stdout.write("---".join(patch(document) for document in documents))
+    documents = [patch(document) for document in documents]
+    sys.stdout.write("---".join(drop_dangling_multus_annotations(documents)))
     return 0
+
+
+# --------------------------------------------------------------------------- --
+# Dangling Multus annotations
+# --------------------------------------------------------------------------- --
+#
+# The upstream subcharts ALWAYS put `k8s.v1.cni.cncf.io/networks` in the AMF/UPF
+# pod template, pointing at the NADs this wrapper renders.  When the NAD is not
+# rendered (a core whose gNBs all use `pod-net` needs no L2 presence at all --
+# see templates/n2n3-service.yaml), that annotation would keep the pod asking
+# for a network that does not exist: the pod never starts, with
+# `Failed to create pod sandbox: <ns>/<nad> not found`.
+#
+# Only annotations that name a NAD *this* release does not render are removed;
+# anything referencing a network managed elsewhere is left untouched.
+_MULTUS_LINE = re.compile(r"^.*k8s\.v1\.cni\.cncf\.io/networks:.*$", re.M)
+_NAD_NAME = re.compile(r'"name"\s*:\s*"([^"]+)"')
+
+
+def drop_dangling_multus_annotations(documents: list[str]) -> list[str]:
+    rendered_nads = {
+        match.group(1)
+        for doc in documents
+        if re.search(r"^kind: NetworkAttachmentDefinition$", doc, re.M)
+        for match in [_NAME_IN_DOC.search(doc)]
+        if match
+    }
+    out: list[str] = []
+    for doc in documents:
+        def keep_or_drop(line_match: re.Match[str]) -> str:
+            names = _NAD_NAME.findall(line_match.group(0))
+            missing = [name for name in names if name not in rendered_nads]
+            if not missing:
+                return line_match.group(0)
+            sys.stderr.write(
+                "post-render-strategy: dropping multus annotation that names a "
+                "NAD this release no longer renders: " + ", ".join(missing) + "\n"
+            )
+            return ""
+
+        out.append(_MULTUS_LINE.sub(keep_or_drop, doc))
+    return out
+
 
 
 if __name__ == "__main__":
