@@ -12,7 +12,7 @@ The Open5GS chart itself is **not** forked here. The pristine upstream lives in 
   - `values.yaml` — `multus` NAD params + the full deployment config nested under `open5gs:`
   - `templates/networkattachmentdefinition.yaml` — renders the AMF/UPF NADs (part of the release)
   - `charts/` — GENERATED complete umbrella (subcharts + bitnami deps), gitignored
-- `post-render.sh` — Helm post-renderer that fixes the hardcoded AMF NGAP interface and WebUI init image (see below)
+- `post-render.sh` — Helm post-renderer that fixes the hardcoded AMF NGAP interface and WebUI init image, and gives the static-address NFs a `Recreate` update strategy (see below)
 - `build.sh` — materializes the complete umbrella into `open5gs/charts/` without touching `5g-charts/`
 - `.build/` — temporary staging, gitignored
 
@@ -25,6 +25,19 @@ The Open5GS chart itself is **not** forked here. The pristine upstream lives in 
 | AMF binds NGAP on `n2` (`ngap.dev`) | `post-render.sh` patches the rendered AMF configmap (the 2.0.8 chart hardcodes it; its `customOpen5gsConfig` path renders an invalid ConfigMap, so it is not used) |
 | UPF binds N3 on `n3` (`gtpu.dev`) | `open5gs.upf.config.upf.gtpu.dev: n3` in `open5gs/values.yaml` (chart already supports it via values) |
 | WebUI mongodb init image (`bitnami/mongodb:4.4.1…` → `bitnamilegacy/mongodb:5.0.10…`) | `post-render.sh` (hardcoded in the chart template) |
+| AMF/UPF update strategy = `Recreate` | `post-render-strategy.py`, invoked by `post-render.sh` — a static macvlan address cannot be held by two pods at once, so the default `RollingUpdate` wedges every roll on `failed to set "n2" UP: address already in use` |
+
+### N2/N3 addresses are scenario data, not chart data
+
+One core is one NF set, so a scenario with **several cores** needs several
+**distinct** AMF/UPF address pairs, and every radio that points at a core must
+be configured with that core's address. The wrapper chart therefore ships **no
+address defaults**: `multus.amf.{master,ipAdd,netmask}` and
+`multus.upf.{master,ipAdd,netmask}` are required, and `helm template` fails with
+a named error when they are missing rather than reusing another core's (or
+another site's) address. The runner renders one block per core
+(`runner/render/core.py`); the per-core MACs are derived from the address so a
+recreated pod keeps the same IP↔MAC pair.
 
 ## How it works
 
@@ -48,9 +61,14 @@ Helm requires chart dependencies vendored into a `charts/` dir, which we refuse 
 # 1. Vendor the complete umbrella into open5gs/charts/ (5g-charts NOT modified)
 ./build.sh
 
-# 2. Install the wrapper (NADs are part of this release, no separate apply needed)
+# 2. Install the wrapper (NADs are part of this release, no separate apply needed).
+#    The N2/N3 addresses are REQUIRED -- the chart ships none, because each core
+#    in a multi-core scenario has its own. A scenario deploy gets them from the
+#    runner (`runner/render/core.py`); a hand install passes them here.
 helm upgrade --install open5gs open5gs/ -n core --create-namespace \
   --post-renderer ./post-render.sh \
+  --set multus.amf.master=ens18 --set multus.amf.ipAdd=172.21.6.94 --set multus.amf.netmask=22 \
+  --set multus.upf.master=eno1  --set multus.upf.ipAdd=172.21.8.95 --set multus.upf.netmask=22 \
   --wait --wait-for-jobs --timeout 15m
 ```
 
@@ -60,6 +78,8 @@ From the repo root (`/home/k8s-admin/kauan/core-helm-charts`):
 cd open5gs && ./build.sh
 helm upgrade --install open5gs open5gs/open5gs -n core --create-namespace \
   --post-renderer open5gs/post-render.sh \
+  --set multus.amf.master=ens18 --set multus.amf.ipAdd=172.21.6.94 --set multus.amf.netmask=22 \
+  --set multus.upf.master=eno1  --set multus.upf.ipAdd=172.21.8.95 --set multus.upf.netmask=22 \
   --wait --wait-for-jobs --timeout 15m
 ```
 

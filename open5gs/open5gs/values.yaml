@@ -23,6 +23,13 @@ multus:
     ipamType: static
     ipAdd: 172.21.6.94
     netmask: 22
+    # Pinned MAC. macvlan otherwise invents a random MAC per pod sandbox while
+    # the address stays static, so every AMF recreation invalidates the gNB's
+    # neighbour entry for this IP: the gNB keeps sending NGAP to a dead MAC, its
+    # N2 connect times out, and it re-opens associations until Open5GS drops the
+    # duplicate. A deterministic MAC keeps the IP<->MAC pair stable for as long
+    # as the address is. Changing it requires recreating the AMF pod.
+    mac: "02:aa:00:15:06:5e"
   upf:
     enabled: true
     name: open5gs-upf-n3
@@ -37,6 +44,9 @@ multus:
     ipamType: static
     ipAdd: 172.21.8.95
     netmask: 22
+    # Pinned for the same reason as `multus.amf.mac` above. This is the N3
+    # (GTP-U) peer of the gNB, so a stale entry here costs the user plane.
+    mac: "02:aa:00:15:08:5f"
   # Routes added to the NADs only when mode is "mininet".
   mininetRoutes:
     amf:

@@ -10,8 +10,8 @@ covered here yet.
   - `open5gs/open5gs/` — the **wrapper chart** you `helm install` (adds the Multus NADs + our config on top of the pristine upstream)
   - `open5gs/5g-charts/` — the **pristine Gradiant 5G charts** repo (tag `open5gs-2.0.8`), used as the base, **never modified**
   - `open5gs/build.sh` — vendors the complete chart + dependencies into `open5gs/open5gs/charts/`
-  - `open5gs/post-render.sh` — Helm post-renderer (patches the AMF NGAP interface and the WebUI init image)
-  - `open5gs/open5gs/values.yaml` — deployment configuration (network functions, subscribers, Multus mode)
+  - `open5gs/post-render.sh` — Helm post-renderer (patches the AMF NGAP interface and the WebUI init image, and sets the static-address NFs to `Recreate`)
+  - `open5gs/open5gs/values.yaml` — deployment configuration (network functions, subscribers, Multus mode). It carries **no** NAD addresses: `multus.{amf,upf}.{master,ipAdd,netmask,mac}` are required, because each core in a multi-core scenario needs its own.
 
 See [`open5gs/README.md`](open5gs/README.md) for full details on the wrapper design.
 
@@ -32,14 +32,20 @@ See [`open5gs/README.md`](open5gs/README.md) for full details on the wrapper des
 cd open5gs && ./build.sh && cd ..
 
 # 2) Install the core (NADs are part of the release)
-helm install open5gs open5gs/open5gs -n core --post-renderer open5gs/post-render.sh
+# The chart ships no NAD addresses (one address per core, so a multi-core
+# scenario has several). The runner renders them; a hand install passes them:
+helm install open5gs open5gs/open5gs -n core --post-renderer open5gs/post-render.sh \
+  --set multus.amf.master=ens18 --set multus.amf.ipAdd=172.21.6.94 --set multus.amf.netmask=22 \
+  --set multus.upf.master=eno1  --set multus.upf.ipAdd=172.21.8.95 --set multus.upf.netmask=22
 ```
 
 From inside `open5gs/`:
 
 ```bash
 ./build.sh
-helm install open5gs open5gs -n core --post-renderer ./post-render.sh
+helm install open5gs open5gs -n core --post-renderer ./post-render.sh \
+  --set multus.amf.master=ens18 --set multus.amf.ipAdd=172.21.6.94 --set multus.amf.netmask=22 \
+  --set multus.upf.master=eno1  --set multus.upf.ipAdd=172.21.8.95 --set multus.upf.netmask=22
 ```
 
 > `build.sh` only needs to be re-run when `open5gs/open5gs/charts/` is missing
@@ -53,15 +59,21 @@ selected with `multus.mode` in `open5gs/open5gs/values.yaml`:
 
 | Mode | Routes added to AMF/UPF NADs | gNB NAD |
 |---|---|---|
-| `mininet` (default) | routes to the Mininet subnets (defined in `open5gs/open5gs/values.yaml` → `multus.mininetRoutes`) | `ocudu-nads-mininet.yaml` |
-| `direct` | none | `ocudu-nads.yaml` |
+| `mininet` | routes to the Mininet subnets, one per radio that reaches the core through the fabric (`multus.mininetRoutes`, rendered from the scenario) | `ocudu-nads-mininet.yaml` |
+| `direct` (chart default) | none | `ocudu-nads.yaml` |
 
 Switch mode on a running deployment:
 
 ```bash
-helm upgrade open5gs open5gs/open5gs -n core --post-renderer open5gs/post-render.sh --set multus.mode=direct
+helm upgrade open5gs open5gs/open5gs -n core --post-renderer open5gs/post-render.sh \
+  --reuse-values --set multus.mode=direct
 kubectl rollout restart deploy/open5gs-amf deploy/open5gs-upf -n core   # re-apply interfaces
 ```
+
+A NAD change only reaches a pod when that pod is recreated, which is why the
+AMF and UPF use the `Recreate` strategy (see `open5gs/post-render.sh`): a
+generated `macvlan` address can only be owned by one pod at a time, so a
+rolling replacement would fail on `address already in use`.
 
 ### Verify
 

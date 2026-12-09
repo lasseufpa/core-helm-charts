@@ -17,6 +17,11 @@ spec:
       "type": "{{ .Values.multus.amf.type }}",
       "master": "{{ .Values.multus.amf.master }}",
       "mode": "{{ .Values.multus.amf.mode }}",
+      {{- /* Pinned (not random) so a peer's ARP entry stays valid across pod
+             recreations -- see the `mac` comment in values.yaml. */}}
+      {{- with .Values.multus.amf.mac }}
+      "mac": "{{ . }}",
+      {{- end }}
       "ipam": {
         "type": "{{ .Values.multus.amf.ipamType }}",
         "addresses": [
@@ -47,6 +52,11 @@ spec:
       "type": "{{ .Values.multus.upf.type }}",
       "master": "{{ .Values.multus.upf.master }}",
       "mode": "{{ .Values.multus.upf.mode }}",
+      {{- /* Pinned (not random) so a peer's ARP entry stays valid across pod
+             recreations -- see the `mac` comment in values.yaml. */}}
+      {{- with .Values.multus.upf.mac }}
+      "mac": "{{ . }}",
+      {{- end }}
       "ipam": {
         "type": "{{ .Values.multus.upf.ipamType }}",
         "addresses": [
