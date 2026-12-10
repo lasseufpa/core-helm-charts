@@ -44,15 +44,6 @@ multus:
     # the pair stable for as long as the address is. Changing it requires
     # recreating the AMF pod.
     mac: ""
-    # Optional rendezvous for gNBs that reach this core over the POD network
-    # (`gnbs[].n2n3: pod-net`) instead of the core's own L2. It is a PINNED
-    # ClusterIP for two reasons: the gNB config carries it as a literal (the O1
-    # datastore's `remoteAddress` is an ip-address leaf, so a Service NAME is
-    # not an option), and a pinned ClusterIP keeps that literal valid across
-    # every AMF restart -- which is exactly what a pod IP cannot do.
-    # Empty = no Service; only core-L2 gNBs can be served.
-    serviceIp: ""
-    serviceName: open5gs-amf-n2-svc
   upf:
     enabled: true
     name: open5gs-upf-n3
@@ -70,10 +61,7 @@ multus:
     # REQUIRED, unique per core; pinned for the same reason as
     # `multus.amf.mac` above, and a stale entry here costs the user plane.
     mac: ""
-    # Pinned ClusterIP for pod-network gNBs, exactly like `multus.amf.serviceIp`
-    # above (GTP-U/UDP 2152 through the Service).
-    serviceIp: ""
-    serviceName: open5gs-upf-n3-svc
+
   # Routes added to the NADs only when mode is "mininet". One entry per radio
   # that reaches this core through the emulated fabric, so the list is derived
   # from the scenario and ships empty.

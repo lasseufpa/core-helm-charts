@@ -119,10 +119,9 @@ def main() -> int:
 # --------------------------------------------------------------------------- --
 #
 # The upstream subcharts ALWAYS put `k8s.v1.cni.cncf.io/networks` in the AMF/UPF
-# pod template, pointing at the NADs this wrapper renders.  When the NAD is not
-# rendered (a core whose gNBs all use `pod-net` needs no L2 presence at all --
-# see templates/n2n3-service.yaml), that annotation would keep the pod asking
-# for a network that does not exist: the pod never starts, with
+# pod template, pointing at the NADs this wrapper renders.  When a NAD is not
+# rendered, that annotation would keep the pod asking for a network that does
+# not exist: the pod never starts, with
 # `Failed to create pod sandbox: <ns>/<nad> not found`.
 #
 # Only annotations that name a NAD *this* release does not render are removed;
