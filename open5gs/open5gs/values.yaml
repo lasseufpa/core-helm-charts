@@ -186,6 +186,49 @@ subscriberJob:
       slices:
         - sst: 3
           default_indicator: true
+    # Shared TEST credentials (same as the `range` subscribers). Replace with
+    # the SIM's own K/OPc before the first Job run: credentials are
+    # $setOnInsert-only, so a wrong value cannot be corrected by re-running.
+    - imsi: "001010000000117"
+      key: "80ccfbf4692871aeb82087c05b93dfe4"
+      opc: "994f13b54b5cfade393eb654c55f6bea"
+      dnn: "oai-1"
+      dnns:
+        - "oai-1"
+        - "ims"
+      slices:
+        - sst: 1
+          default_indicator: true
+    - imsi: "001010000000118"
+      key: "80ccfbf4692871aeb82087c05b93dfe4"
+      opc: "994f13b54b5cfade393eb654c55f6bea"
+      dnn: "oai-1"
+      dnns:
+        - "oai-1"
+        - "ims"
+      slices:
+        - sst: 2
+          default_indicator: true
+    - imsi: "001010000000119"
+      key: "80ccfbf4692871aeb82087c05b93dfe4"
+      opc: "994f13b54b5cfade393eb654c55f6bea"
+      dnn: "oai-1"
+      dnns:
+        - "oai-1"
+        - "ims"
+      slices:
+        - sst: 3
+          default_indicator: true
+    - imsi: "001010000000120"
+      key: "80ccfbf4692871aeb82087c05b93dfe4"
+      opc: "994f13b54b5cfade393eb654c55f6bea"
+      dnn: "oai-1"
+      dnns:
+        - "oai-1"
+        - "ims"
+      slices:
+        - sst: 1
+          default_indicator: true
     # Neither of these is reachable from `range` (it starts at ...200 and even
     # the chart's own 360 stops at ...559), so they need explicit entries.
     # No `slices` list => they inherit `subscriberJob.slices` above (SST 1 as
