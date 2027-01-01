@@ -123,3 +123,9 @@ If you also want to remove the namespace-level NAD resources on a manual cleanup
 ```bash
 kubectl delete network-attachment-definition open5gs-amf-n2 open5gs-upf-n3 -n core
 ```
+
+## License
+
+Licensed under the Apache License 2.0; see [LICENSE](LICENSE). Third-party
+files keep their own licenses: the charts in `oai-5g-core/` whose headers name
+the OAI Public License 1.1 stay under it, and so do submodules under theirs.
